@@ -275,6 +275,7 @@ public final class EWAHCompressedBitmap32 implements Cloneable, Externalizable,
     public void addStreamOfLiteralWords(final Buffer32 buffer, final int start,
                                         final int number) {
         int leftOverNumber = number;
+        int sourceOffset = start;
         while (leftOverNumber > 0) {
             final int numberOfLiteralWords = this.rlw.getNumberOfLiteralWords();
             final int whatWeCanAdd = leftOverNumber < RunningLengthWord32.LARGEST_LITERAL_COUNT
@@ -283,7 +284,8 @@ public final class EWAHCompressedBitmap32 implements Cloneable, Externalizable,
                     - numberOfLiteralWords;
             this.rlw.setNumberOfLiteralWords(numberOfLiteralWords + whatWeCanAdd);
             leftOverNumber -= whatWeCanAdd;
-            this.buffer.push_back(buffer, start, whatWeCanAdd);
+            this.buffer.push_back(buffer, sourceOffset, whatWeCanAdd);
+            sourceOffset += whatWeCanAdd;
             this.sizeInBits += whatWeCanAdd * WORD_IN_BITS;
             if (leftOverNumber > 0) {
                 this.buffer.push_back(0);
@@ -322,6 +324,7 @@ public final class EWAHCompressedBitmap32 implements Cloneable, Externalizable,
     public void addStreamOfNegatedLiteralWords(final Buffer32 buffer,
                                                final int start, final int number) {
         int leftOverNumber = number;
+        int sourceOffset = start;
         while (leftOverNumber > 0) {
             final int NumberOfLiteralWords = this.rlw
                     .getNumberOfLiteralWords();
@@ -332,7 +335,8 @@ public final class EWAHCompressedBitmap32 implements Cloneable, Externalizable,
             this.rlw.setNumberOfLiteralWords(NumberOfLiteralWords
                     + whatwecanadd);
             leftOverNumber -= whatwecanadd;
-            this.buffer.negative_push_back(buffer, start, whatwecanadd);
+            this.buffer.negative_push_back(buffer, sourceOffset, whatwecanadd);
+            sourceOffset += whatwecanadd;
             this.sizeInBits += whatwecanadd * WORD_IN_BITS;
             if (leftOverNumber > 0) {
                 this.buffer.push_back(0);

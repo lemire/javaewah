@@ -148,6 +148,55 @@ public class EWAHCompressedBitmap32Test {
         Assert.assertEquals(expected.cardinality(), left.andNotCardinality(mask));
     }
 
+    private static EWAHCompressedBitmap32 fullLiteralBlock() {
+        EWAHCompressedBitmap32 bitmap = new EWAHCompressedBitmap32();
+        // Compressing the leading zero leaves one slot for the next block.
+        bitmap.addLiteralWord(0);
+        for (int i = 1; i < RunningLengthWord32.LARGEST_LITERAL_COUNT; ++i) {
+            bitmap.addLiteralWord(1);
+        }
+        return bitmap;
+    }
+
+    @Test
+    public void andNotCopiesSplitLiterals() {
+        EWAHCompressedBitmap32 left = fullLiteralBlock();
+        left.addLiteralWord(3);
+        left.addLiteralWord(4);
+        EWAHCompressedBitmap32 mask = new EWAHCompressedBitmap32();
+        assertAndNotResult(left, mask, left);
+        mask.addStreamOfEmptyWords(false, RunningLengthWord32.LARGEST_LITERAL_COUNT + 2);
+        assertAndNotResult(left, mask, left);
+    }
+
+    @Test
+    public void andNotCopiesSplitNegatedLiterals() {
+        EWAHCompressedBitmap32 left = fullLiteralBlock();
+        left.addStreamOfEmptyWords(true, 2);
+        EWAHCompressedBitmap32 mask = new EWAHCompressedBitmap32();
+        mask.addStreamOfEmptyWords(false, RunningLengthWord32.LARGEST_LITERAL_COUNT);
+        mask.addLiteralWord(3);
+        mask.addLiteralWord(4);
+        EWAHCompressedBitmap32 expected = fullLiteralBlock();
+        expected.addWord(~3);
+        expected.addWord(~4);
+        assertAndNotResult(left, mask, expected);
+    }
+
+    private static void assertAndNotResult(EWAHCompressedBitmap32 left, EWAHCompressedBitmap32 mask,
+                                           EWAHCompressedBitmap32 expected) {
+        int[] positions = expected.toArray();
+        int length = expected.sizeInBits();
+        EWAHCompressedBitmap32 fresh = left.andNot(mask);
+        EWAHCompressedBitmap32 reused = EWAHCompressedBitmap32.bitmapOf(42, 170);
+        left.andNotToContainer(mask, reused);
+        Assert.assertEquals(positions.length, left.andNotCardinality(mask));
+        Assert.assertEquals(length, fresh.sizeInBits());
+        Assert.assertEquals(length, reused.sizeInBits());
+        Assert.assertArrayEquals(positions, fresh.toArray());
+        Assert.assertArrayEquals(positions, reused.toArray());
+    }
+
 	@Test
 	public void swaptest() {
 		EWAHCompressedBitmap32 x = EWAHCompressedBitmap32.bitmapOf(1,2,3);
