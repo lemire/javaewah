@@ -123,6 +123,29 @@ public class EWAHCompressedBitmap32Test {
         other = other.andNot(one);
         Assert.assertEquals((long)other.iterator().next(), 78669);
         Assert.assertEquals((long)other.getFirstSetBit(), 78669);
+        Assert.assertEquals(78670, other.sizeInBits());
+        Assert.assertEquals(1, other.cardinality());
+        // Issue 76: the partial zero word from the first andNot should no longer split the run.
+        Assert.assertEquals(EWAHCompressedBitmap32.bitmapOf(78669).sizeInBytes(), other.sizeInBytes());
+    }
+
+    @Test
+    public void andNotCompressesZeroLiteralsAroundMask() {
+        EWAHCompressedBitmap32 left = new EWAHCompressedBitmap32();
+        for (int word : new int[]{1, 0, 0, 2, 4, 0, 0, 8, 0}) {
+            left.addLiteralWord(word);
+        }
+        left.setSizeInBitsWithinLastWord(8 * WORD_IN_BITS + 1);
+        EWAHCompressedBitmap32 mask = EWAHCompressedBitmap32.bitmapOf(3 * WORD_IN_BITS + 1, 4 * WORD_IN_BITS + 2);
+        EWAHCompressedBitmap32 result = EWAHCompressedBitmap32.bitmapOf(1, 10 * WORD_IN_BITS);
+        left.andNotToContainer(mask, result);
+
+        EWAHCompressedBitmap32 expected = EWAHCompressedBitmap32.bitmapOf(0, 7 * WORD_IN_BITS + 3);
+        expected.setSizeInBits(left.sizeInBits(), false);
+        Assert.assertArrayEquals(expected.toArray(), result.toArray());
+        Assert.assertEquals(8 * WORD_IN_BITS + 1, result.sizeInBits());
+        Assert.assertEquals(expected.sizeInBytes(), result.sizeInBytes());
+        Assert.assertEquals(expected.cardinality(), left.andNotCardinality(mask));
     }
 
 	@Test
