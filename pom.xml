@@ -7,6 +7,8 @@
   <properties>
     <maven.compiler.release>8</maven.compiler.release>
     <encoding>UTF-8</encoding>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <njord.version>0.8.5</njord.version>
   </properties>
   <licenses>
     <license>
@@ -17,9 +19,9 @@
     </license>
   </licenses>
   <scm>
-    <connection>scm:git:git@github.com:lemire/javaewah.git</connection>
-    <url>scm:git:git@github.com:lemire/javaewah.git</url>
-    <developerConnection>scm:git:git@github.com:lemire/javaewah.git</developerConnection>
+    <connection>scm:git:https://github.com/lemire/javaewah.git</connection>
+    <url>scm:git:https://github.com/lemire/javaewah.git</url>
+    <developerConnection>scm:git:https://github.com/lemire/javaewah.git</developerConnection>
   </scm>
   <developers>
     <developer>
@@ -52,13 +54,46 @@
     <system>GitHub Issue Tracking</system>
     <url>https://github.com/lemire/javaewah/issues</url>
   </issueManagement>
-  <parent>
-    <groupId>org.sonatype.oss</groupId>
-    <artifactId>oss-parent</artifactId>
-    <version>5</version>
-  </parent>
+  <distributionManagement>
+    <snapshotRepository>
+      <id>sonatype-central-portal</id>
+      <name>Sonatype Central Portal</name>
+      <url>https://central.sonatype.com/repository/maven-snapshots/</url>
+    </snapshotRepository>
+    <!-- Releases are deployed through Njord (see .github/workflows/release.yml), which uses this
+         id to find the publisher in the settings. The URL is where the artifacts end up. -->
+    <repository>
+      <id>sonatype-central-portal</id>
+      <name>Sonatype Central Portal</name>
+      <url>https://repo.maven.apache.org/maven2/</url>
+    </repository>
+  </distributionManagement>
   <build>
+    <extensions>
+      <extension>
+        <groupId>eu.maveniverse.maven.njord</groupId>
+        <artifactId>extension3</artifactId>
+        <version>${njord.version}</version>
+      </extension>
+    </extensions>
+    <pluginManagement>
+      <plugins>
+        <plugin>
+          <groupId>eu.maveniverse.maven.plugins</groupId>
+          <artifactId>njord</artifactId>
+          <version>${njord.version}</version>
+        </plugin>
+      </plugins>
+    </pluginManagement>
     <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-release-plugin</artifactId>
+        <version>3.0.1</version>
+        <configuration>
+          <goals>deploy</goals>
+        </configuration>
+      </plugin>
       <plugin>
             <groupId>org.apache.maven.plugins</groupId>
             <artifactId>maven-surefire-plugin</artifactId>
@@ -86,7 +121,7 @@
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-gpg-plugin</artifactId>
-        <version>3.0.1</version>
+        <version>3.2.8</version>
         <executions>
           <execution>
             <id>sign-artifacts</id>
