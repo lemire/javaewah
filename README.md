@@ -3,7 +3,6 @@ JavaEWAH
 [![][maven img]][maven]
 [![][license img]][license]
 [![docs-badge][]][docs]
-[![Coverage Status](https://coveralls.io/repos/lemire/javaewah/badge.svg?branch=master)](https://coveralls.io/r/lemire/javaewah?branch=master)
 
 
 
@@ -44,7 +43,7 @@ compress better but be comparatively slower. It is recommended however that you 
 
 
 
-Java 6 or better is required. We found the very latest OpenJDK release
+Java 8 or better is required. We found the very latest OpenJDK release
 offered the best performance.
 
 Real-world usage
@@ -73,7 +72,7 @@ To implement a set
 of integers, a particularly appealing strategy is the
 bitmap (also called bitset or bit vector). Using n bits,
 we can represent any set made of the integers from the range
-[0,n): it suffices to set the ith bit is set to one if integer i is present in the set.
+[0,n): it suffices to set the ith bit to one if integer i is present in the set.
 Commodity processors use words of W=32 or W=64 bits. By combining many such words, we can
 support large values of n. Intersections, unions and differences can then be implemented
  as bitwise AND, OR and ANDNOT operations.
@@ -91,7 +90,7 @@ When should you use compressed bitmaps?
 ----------------------------------------
 
 An uncompressed BitSet can use a lot of memory. For example, if you take a BitSet
-and set the bit at position 1,000,000 to true and you have just over 100kB. That's over 100kB
+and set the bit at position 1,000,000 to true, you have just over 100kB. That's over 100kB
 to store the position of one bit. This is wasteful  even if you do not care about memory:
 suppose that you need to compute the intersection between this BitSet and another one
 that has a bit at position 1,000,001 to true, then you need to go through all these zeroes,
@@ -110,7 +109,7 @@ Keep in mind that random-looking data is usually not compressible. E.g., if you 
 32-bit random integers, it is not mathematically possible to use far less than 32 bits per integer,
 and attempts at compression can be counterproductive.
 
-How does EWAH compares with the alternatives?
+How does EWAH compare with the alternatives?
 -------------------------------------------
 
 EWAH is part of a larger family of compressed bitmaps that are run-length-encoded
@@ -122,7 +121,7 @@ There are many formats in this family beside EWAH:
 * Oracle's BBC is an obsolete format at this point: though it may provide good compression,
 it is likely much slower than more recent alternatives due to excessive branching.
 * WAH is a patented variation on BBC that provides better performance.
-* Concise is a variation on the patented WAH. It some specific instances, it can compress
+* Concise is a variation on the patented WAH. In some specific instances, it can compress
 much better than WAH (up to 2x better), but it is generally slower.
 * EWAH is both free of patent, and it is faster than all the above. On the downside, it
 does not compress quite as well. It is faster because it allows some form of "skipping"
@@ -130,8 +129,8 @@ over uncompressed words. So though none of these formats are great at random acc
 is better than the alternatives.
 
 There are other alternatives however. For example, the Roaring
-format (https://github.com/lemire/RoaringBitmap) is not a run-length-encoded hybrid. It provides faster random access
-than even EWAH.
+format (https://github.com/RoaringBitmap/RoaringBitmap) divides the data into chunks, and stores each one
+as an array, a bitset or a list of runs. It provides faster random access than even EWAH.
 
 
 Data format
@@ -156,8 +155,7 @@ However, this is very naive. It is recommended that you run your own benchmarks.
 Unit testing
 ------------
 
-As of October 2011, this package relies on Maven. To
-test it:
+This package relies on Maven. To test it:
 
 ```
 mvn test
@@ -169,7 +167,7 @@ for details.
 
 We support Java 8 and up, but to build the library, you need Java 9 and up
 with the default Maven setup, since we rely on the `--release` flag functionality
-(unavailable in Java 8) to sidestep the [Deaded-NoSuchMethodError issue](https://www.morling.dev/blog/bytebuffer-and-the-dreaded-nosuchmethoderror/).
+(unavailable in Java 8) to sidestep the [Dreaded NoSuchMethodError issue](https://www.morling.dev/blog/bytebuffer-and-the-dreaded-nosuchmethoderror/).
 
 
 
@@ -206,7 +204,7 @@ Usage
         System.out.println("b1 AND b2 AND b3 AND b4: " + andbitmap);
         // serialization
         ByteArrayOutputStream bos = new ByteArrayOutputStream();
-        // Note: you could use a file output steam instead of ByteArrayOutputStream
+        // Note: you could use a file output stream instead of ByteArrayOutputStream
         ewahBitmap1.serialize(new DataOutputStream(bos));
         EWAHCompressedBitmap ewahBitmap1new = new EWAHCompressedBitmap();
         byte[] bout = bos.toByteArray();
@@ -255,7 +253,7 @@ Maven central repository
 ------------------------
 
 You can download JavaEWAH from the Maven central repository:
-http://repo1.maven.org/maven2/com/googlecode/javaewah/JavaEWAH/
+https://repo1.maven.org/maven2/com/googlecode/javaewah/JavaEWAH/
 
 You can also specify the dependency in the Maven "pom.xml" file:
 
@@ -264,7 +262,7 @@ You can also specify the dependency in the Maven "pom.xml" file:
          <dependency>
 	     <groupId>com.googlecode.javaewah</groupId>
 	     <artifactId>JavaEWAH</artifactId>
-	     <version>[1.1,)</version>
+	     <version>1.2.4</version>
          </dependency>
      </dependencies>
 ```
@@ -313,6 +311,14 @@ follows:
           boolean is64set = b.get(64);
 ```
 
+Releasing
+---------
+
+Repository admins can publish a new version from GitHub: go to Actions, select "Release" and
+click "Run workflow". The action runs the tests, tags the release, publishes it to Maven Central
+and creates the GitHub release. By default, it releases the version in `pom.xml`, without the
+`-SNAPSHOT` suffix.
+
 API Documentation
 -----------------
 
@@ -335,7 +341,7 @@ Credit
 --------
 
 
-(c) 2009-2023
+(c) 2009-2026
 [Daniel Lemire](http://lemire.me/en/), Cliff Moon, [David McIntosh](https://github.com/mctofu), [Robert Becho](https://github.com/RBecho), [Colby Ranger](https://github.com/crangeratgoogle), [Veronika Zenz](https://github.com/veronikazenz), [Owen Kaser](https://github.com/owenkaser), [Gregory Ssi-Yan-Kai](https://github.com/gssiyankai), and [Rory Graves](https://github.com/rorygraves)
 
 
@@ -349,8 +355,8 @@ Special thanks to Shen Liang for optimization advice.
 
 This work was supported by NSERC grant number 26143.
 
-[maven img]:https://maven-badges.herokuapp.com/maven-central/com.googlecode.javaewah/JavaEWAH/badge.svg
-[maven]:http://search.maven.org/#search%7Cga%7C1%7Cg%3A%22com.googlecode.javaewah%22%20
+[maven img]:https://img.shields.io/maven-central/v/com.googlecode.javaewah/JavaEWAH.svg
+[maven]:https://central.sonatype.com/artifact/com.googlecode.javaewah/JavaEWAH
 
 [license]:LICENSE-2.0.txt
 [license img]:https://img.shields.io/badge/License-Apache%202-blue.svg
