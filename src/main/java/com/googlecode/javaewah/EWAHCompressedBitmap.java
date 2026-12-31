@@ -498,6 +498,7 @@ public final class EWAHCompressedBitmap implements Cloneable, Externalizable,
     public void andNotToContainer(final EWAHCompressedBitmap a,
                                   final BitmapStorage container) {
         container.clear();
+        final int resultSize = Math.max(sizeInBits(), a.sizeInBits());
         final EWAHIterator i = getEWAHIterator();
         final EWAHIterator j = a.getEWAHIterator();
         final IteratingBufferedRunningLengthWord rlwi = new IteratingBufferedRunningLengthWord(i);
@@ -512,8 +513,7 @@ public final class EWAHCompressedBitmap implements Cloneable, Externalizable,
                     container.addStreamOfEmptyWords(false, predator.getRunningLength());
                     prey.discardFirstWords(predator.getRunningLength());
                 } else if (i_is_prey) {
-                    final long index = prey.discharge(container, predator.getRunningLength());
-                    // Todo: this may cause fragmentation whereas 0 literal words are inserted.
+                    final long index = prey.discharge(container, predator.getRunningLength(), resultSize);
                     container.addStreamOfEmptyWords(false, predator.getRunningLength() - index);
                 } else {
                     final long index = prey.dischargeNegated(container, predator.getRunningLength());
@@ -529,13 +529,10 @@ public final class EWAHCompressedBitmap implements Cloneable, Externalizable,
                 rlwj.discardLiteralWords(nbre_literal);
             }
         }
-        final boolean i_remains = rlwi.size() > 0;
-        final IteratingBufferedRunningLengthWord remaining = i_remains ? rlwi : rlwj;
-        if (i_remains)
-            remaining.discharge(container);
+        if (rlwi.size() > 0)
+            rlwi.discharge(container, Long.MAX_VALUE, resultSize);
         if (ADJUST_CONTAINER_SIZE_WHEN_AGGREGATING)
-            container.setSizeInBitsWithinLastWord(Math.max(sizeInBits(),
-                    a.sizeInBits()));
+            container.setSizeInBitsWithinLastWord(resultSize);
     }
 
     /**

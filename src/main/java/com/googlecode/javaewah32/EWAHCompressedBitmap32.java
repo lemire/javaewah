@@ -275,6 +275,7 @@ public final class EWAHCompressedBitmap32 implements Cloneable, Externalizable,
     public void addStreamOfLiteralWords(final Buffer32 buffer, final int start,
                                         final int number) {
         int leftOverNumber = number;
+        int sourceOffset = start;
         while (leftOverNumber > 0) {
             final int numberOfLiteralWords = this.rlw.getNumberOfLiteralWords();
             final int whatWeCanAdd = leftOverNumber < RunningLengthWord32.LARGEST_LITERAL_COUNT
@@ -283,7 +284,8 @@ public final class EWAHCompressedBitmap32 implements Cloneable, Externalizable,
                     - numberOfLiteralWords;
             this.rlw.setNumberOfLiteralWords(numberOfLiteralWords + whatWeCanAdd);
             leftOverNumber -= whatWeCanAdd;
-            this.buffer.push_back(buffer, start, whatWeCanAdd);
+            this.buffer.push_back(buffer, sourceOffset, whatWeCanAdd);
+            sourceOffset += whatWeCanAdd;
             this.sizeInBits += whatWeCanAdd * WORD_IN_BITS;
             if (leftOverNumber > 0) {
                 this.buffer.push_back(0);
@@ -322,6 +324,7 @@ public final class EWAHCompressedBitmap32 implements Cloneable, Externalizable,
     public void addStreamOfNegatedLiteralWords(final Buffer32 buffer,
                                                final int start, final int number) {
         int leftOverNumber = number;
+        int sourceOffset = start;
         while (leftOverNumber > 0) {
             final int NumberOfLiteralWords = this.rlw
                     .getNumberOfLiteralWords();
@@ -332,7 +335,8 @@ public final class EWAHCompressedBitmap32 implements Cloneable, Externalizable,
             this.rlw.setNumberOfLiteralWords(NumberOfLiteralWords
                     + whatwecanadd);
             leftOverNumber -= whatwecanadd;
-            this.buffer.negative_push_back(buffer, start, whatwecanadd);
+            this.buffer.negative_push_back(buffer, sourceOffset, whatwecanadd);
+            sourceOffset += whatwecanadd;
             this.sizeInBits += whatwecanadd * WORD_IN_BITS;
             if (leftOverNumber > 0) {
                 this.buffer.push_back(0);
@@ -485,6 +489,7 @@ public final class EWAHCompressedBitmap32 implements Cloneable, Externalizable,
     public void andNotToContainer(final EWAHCompressedBitmap32 a,
                                   final BitmapStorage32 container) {
         container.clear();
+        final int resultSize = Math.max(sizeInBits(), a.sizeInBits());
         final EWAHIterator32 i = getEWAHIterator();
         final EWAHIterator32 j = a.getEWAHIterator();
         final IteratingBufferedRunningLengthWord32 rlwi = new IteratingBufferedRunningLengthWord32(
@@ -508,13 +513,8 @@ public final class EWAHCompressedBitmap32 implements Cloneable, Externalizable,
                     prey.discardFirstWords(predator
                             .getRunningLength());
                 } else if (i_is_prey) {
-                    // Todo: this may cause fragmentation whereas 0 literal words are inserted.
-                    final int index = prey.discharge(container,
-                            predator.getRunningLength());
-                    container.addStreamOfEmptyWords(false,
-                            predator.getRunningLength()
-                                    - index
-                    );
+                    final int index = prey.discharge(container, predator.getRunningLength(), resultSize);
+                    container.addStreamOfEmptyWords(false, predator.getRunningLength() - index);
                 } else {
                     final int index = prey.dischargeNegated(
                             container,
@@ -537,14 +537,10 @@ public final class EWAHCompressedBitmap32 implements Cloneable, Externalizable,
                 rlwj.discardLiteralWords(nbre_literal);
             }
         }
-        final boolean i_remains = rlwi.size() > 0;
-        final IteratingBufferedRunningLengthWord32 remaining = i_remains ? rlwi : rlwj;
-        if (i_remains)
-            remaining.discharge(container);
+        if (rlwi.size() > 0)
+            rlwi.discharge(container, Integer.MAX_VALUE, resultSize);
         if (ADJUST_CONTAINER_SIZE_WHEN_AGGREGATING)
-            container.setSizeInBitsWithinLastWord(Math.max(sizeInBits(),
-                    a.sizeInBits()));
-
+            container.setSizeInBitsWithinLastWord(resultSize);
     }
 
     /**

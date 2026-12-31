@@ -115,6 +115,16 @@ public final class IteratingBufferedRunningLengthWord implements IteratingRLW,
      * @return how many written
      */
     public long discharge(BitmapStorage container, long max) {
+        return discharge(container, max, 0);
+    }
+
+    // For andNot, resultSize bounds the words that can become complete zero runs.
+    long discharge(BitmapStorage container, long max, int resultSize) {
+        int fullWords = 0;
+        if (resultSize > 0 && container instanceof EWAHCompressedBitmap) {
+            final int remainingBits = resultSize - ((EWAHCompressedBitmap) container).sizeInBits();
+            fullWords = remainingBits / EWAHCompressedBitmap.WORD_IN_BITS;
+        }
     	long index = 0;
     	while (true) {
     		if (index + getRunningLength() > max) {
@@ -127,13 +137,13 @@ public final class IteratingBufferedRunningLengthWord implements IteratingRLW,
     		index += getRunningLength();
     		if (getNumberOfLiteralWords() + index > max) {
     			final int offset =(int) (max - index);
-    			writeLiteralWords(offset, container);
+                writeLiteralWords(offset, container, fullWords - index);
     			this.brlw.runningLength = 0;
     			this.brlw.numberOfLiteralWords -= offset;
     			this.literalWordStartPosition += offset;
     			return max;
     		}
-    		writeLiteralWords(getNumberOfLiteralWords(), container);
+            writeLiteralWords(getNumberOfLiteralWords(), container, fullWords - index);
     		index += getNumberOfLiteralWords();
     		if(!next()) break;
     	}
@@ -250,6 +260,36 @@ public final class IteratingBufferedRunningLengthWord implements IteratingRLW,
      */
     public void writeLiteralWords(int numWords, BitmapStorage container) {
         container.addStreamOfLiteralWords(this.buffer, this.literalWordStartPosition, numWords);
+    }
+
+    // Only the edges of a copied block can join adjacent runs. Leave its
+    // interior in one bulk copy, including any final partial literal.
+    private void writeLiteralWords(int numWords, BitmapStorage container, long fullWords) {
+        if (fullWords <= 0) {
+            writeLiteralWords(numWords, container);
+            return;
+        }
+        if (numWords == 1) {
+            container.addWord(getLiteralWordAt(0));
+            return;
+        }
+        int first = 0;
+        int end = numWords;
+        while (first < end && first < fullWords && getLiteralWordAt(first) == 0) {
+            ++first;
+        }
+        while (end > first && end <= fullWords && getLiteralWordAt(end - 1) == 0) {
+            --end;
+        }
+        if (first > 0) {
+            container.addStreamOfEmptyWords(false, first);
+        }
+        if (end > first) {
+            container.addStreamOfLiteralWords(this.buffer, this.literalWordStartPosition + first, end - first);
+        }
+        if (end < numWords) {
+            container.addStreamOfEmptyWords(false, numWords - end);
+        }
     }
 
     /**
