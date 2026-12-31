@@ -2,7 +2,7 @@
   <modelVersion>4.0.0</modelVersion>
   <groupId>com.googlecode.javaewah</groupId>
   <artifactId>JavaEWAH</artifactId>
-  <version>1.2.4-SNAPSHOT</version>
+  <version>1.2.4</version>
   <packaging>bundle</packaging>
   <properties>
     <maven.compiler.release>8</maven.compiler.release>
@@ -22,6 +22,7 @@
     <connection>scm:git:https://github.com/lemire/javaewah.git</connection>
     <url>scm:git:https://github.com/lemire/javaewah.git</url>
     <developerConnection>scm:git:https://github.com/lemire/javaewah.git</developerConnection>
+    <tag>JavaEWAH-1.2.4</tag>
   </scm>
   <developers>
     <developer>
