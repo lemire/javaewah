@@ -148,6 +148,90 @@ public class EWAHCompressedBitmap32Test {
         Assert.assertEquals(expected.cardinality(), left.andNotCardinality(mask));
     }
 
+    private static EWAHCompressedBitmap32 fromBits(java.util.BitSet bits, int size) {
+        EWAHCompressedBitmap32 answer = new EWAHCompressedBitmap32();
+        for (int i = bits.nextSetBit(0); i >= 0; i = bits.nextSetBit(i + 1)) {
+            answer.set(i);
+        }
+        answer.setSizeInBits(size, false);
+        return answer;
+    }
+
+    @Test
+    public void setSizeInBitsWithinLastWordIsPacked() {
+        EWAHCompressedBitmap32 shrunk = new EWAHCompressedBitmap32();
+        shrunk.setSizeInBits(32, true);
+        shrunk.setSizeInBitsWithinLastWord(32 / 2 + 3);
+        EWAHCompressedBitmap32 expected = new EWAHCompressedBitmap32();
+        expected.setSizeInBits(32 / 2 + 3, true);
+        Assert.assertEquals(expected.toDebugString(), shrunk.toDebugString());
+
+        EWAHCompressedBitmap32 grown = new EWAHCompressedBitmap32();
+        grown.setSizeInBits(1, false);
+        grown.setSizeInBitsWithinLastWord(32);
+        expected = new EWAHCompressedBitmap32();
+        expected.setSizeInBits(32, false);
+        Assert.assertEquals(expected.toDebugString(), grown.toDebugString());
+    }
+
+    @Test
+    public void inPlaceUpdatesArePacked() {
+        java.util.Random random = new java.util.Random(1234);
+        for (int size = 32 - 1; size < 12 * 32; size += 2 * 32 + 1) {
+            EWAHCompressedBitmap32 bitmap = new EWAHCompressedBitmap32();
+            bitmap.setSizeInBits(size, false);
+            java.util.BitSet bits = new java.util.BitSet();
+            for (int k = 0; k < 60; ++k) {
+                // fill or clear most of a word, so that runs come and go
+                int start = random.nextInt(size) / 32 * 32;
+                boolean value = random.nextBoolean();
+                for (int i = start; i < Math.min(start + 32, size); ++i) {
+                    if (random.nextInt(4 * 32) == 0) {
+                        continue;
+                    }
+                    if (value) {
+                        bitmap.set(i);
+                    } else {
+                        bitmap.clear(i);
+                    }
+                    bits.set(i, value);
+                }
+                Assert.assertEquals(fromBits(bits, size).toDebugString(), bitmap.toDebugString());
+            }
+        }
+    }
+
+    @Test
+    public void inPlaceUpdatesWithFullMarkersArePacked() {
+        int maxRun = (int) Math.min(70000, RunningLengthWord32.LARGEST_RUNNING_LENGTH_COUNT);
+        int maxLiterals = Math.min(40000, RunningLengthWord32.LARGEST_LITERAL_COUNT);
+        int[] words = {0, 1, maxRun - 1, maxRun, maxRun + 1, 2 * maxRun};
+        for (int word : words) {
+            EWAHCompressedBitmap32 bitmap = new EWAHCompressedBitmap32();
+            bitmap.setSizeInBits((2 * maxRun + 5) * 32, false);
+            String before = bitmap.toDebugString();
+            java.util.BitSet bits = new java.util.BitSet();
+            bits.set(word * 32 + 7);
+            bitmap.set(word * 32 + 7);
+            Assert.assertEquals(fromBits(bits, bitmap.sizeInBits()).toDebugString(), bitmap.toDebugString());
+            bitmap.clear(word * 32 + 7);
+            Assert.assertEquals(before, bitmap.toDebugString());
+        }
+        for (int word : new int[]{0, 1, maxLiterals - 1, maxLiterals, maxLiterals + 1}) {
+            java.util.BitSet bits = new java.util.BitSet();
+            for (int i = 0; i < 2 * maxLiterals + 5; ++i) {
+                bits.set(i * 32 + 3);
+            }
+            EWAHCompressedBitmap32 bitmap = fromBits(bits, (2 * maxLiterals + 5) * 32);
+            String before = bitmap.toDebugString();
+            bitmap.clear(word * 32 + 3);
+            bits.clear(word * 32 + 3);
+            Assert.assertEquals(fromBits(bits, bitmap.sizeInBits()).toDebugString(), bitmap.toDebugString());
+            bitmap.set(word * 32 + 3);
+            Assert.assertEquals(before, bitmap.toDebugString());
+        }
+    }
+
     @Test
     public void operationsEmitUniquePackedEncoding() {
         EWAHCompressedBitmap32 and = EWAHCompressedBitmap32.bitmapOf(0, 50)
