@@ -1,0 +1,5 @@
+name = "EwahProof"
+defaultTargets = ["EwahProof"]
+
+[[lean_lib]]
+name = "EwahProof"
