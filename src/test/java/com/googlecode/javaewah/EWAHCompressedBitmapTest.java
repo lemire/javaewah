@@ -141,6 +141,44 @@ public class EWAHCompressedBitmapTest {
         Assert.assertEquals(expected.cardinality(), left.andNotCardinality(mask));
     }
 
+    @Test
+    public void operationsEmitUniquePackedEncoding() {
+        EWAHCompressedBitmap and = EWAHCompressedBitmap.bitmapOf(0, 100)
+                .and(EWAHCompressedBitmap.bitmapOf(0));
+        EWAHCompressedBitmap ones = new EWAHCompressedBitmap();
+        for (int i = 64; i < 192; ++i) {
+            ones.set(i);
+        }
+        EWAHCompressedBitmap xor = and.xor(ones);
+        EWAHCompressedBitmap expectedXor = EWAHCompressedBitmap.bitmapOf(0);
+        for (int i = 64; i < 192; ++i) {
+            expectedXor.set(i);
+        }
+        Assert.assertEquals(expectedXor.toDebugString(), xor.toDebugString());
+        Assert.assertEquals(expectedXor, xor);
+        Assert.assertEquals(expectedXor.hashCode(), xor.hashCode());
+
+        EWAHCompressedBitmap unordered = new EWAHCompressedBitmap();
+        unordered.set(200);
+        unordered.set(5);
+        unordered.set(70);
+        EWAHCompressedBitmap ordered = EWAHCompressedBitmap.bitmapOf(5, 70, 200);
+        Assert.assertEquals(ordered.toDebugString(), unordered.toDebugString());
+
+        EWAHCompressedBitmap negated = EWAHCompressedBitmap.bitmapOf(0, 1, 64);
+        negated.not();
+        EWAHCompressedBitmap expectedNot = new EWAHCompressedBitmap();
+        for (int i = 2; i < 64; ++i) {
+            expectedNot.set(i);
+        }
+        expectedNot.setSizeInBits(65, false);
+        Assert.assertEquals(expectedNot.toDebugString(), negated.toDebugString());
+
+        EWAHCompressedBitmap shifted = EWAHCompressedBitmap.bitmapOf(0, 63).shift(1);
+        EWAHCompressedBitmap expectedShift = EWAHCompressedBitmap.bitmapOf(1, 64);
+        Assert.assertEquals(expectedShift.toDebugString(), shifted.toDebugString());
+    }
+
 	@Test
 	public void swaptest() {
 		EWAHCompressedBitmap x = EWAHCompressedBitmap.bitmapOf(1,2,3);

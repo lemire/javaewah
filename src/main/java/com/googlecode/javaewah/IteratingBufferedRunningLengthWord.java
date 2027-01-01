@@ -259,36 +259,43 @@ public final class IteratingBufferedRunningLengthWord implements IteratingRLW,
      * @param container where we write
      */
     public void writeLiteralWords(int numWords, BitmapStorage container) {
-        container.addStreamOfLiteralWords(this.buffer, this.literalWordStartPosition, numWords);
+        writePackedLiteralWords(numWords, container, false);
     }
 
-    // Only the edges of a copied block can join adjacent runs. Leave its
-    // interior in one bulk copy, including any final partial literal.
+    // Pack complete 0/~0 words into runs so copied blocks stay canonical.
     private void writeLiteralWords(int numWords, BitmapStorage container, long fullWords) {
-        if (fullWords <= 0) {
-            writeLiteralWords(numWords, container);
-            return;
-        }
-        if (numWords == 1) {
-            container.addWord(getLiteralWordAt(0));
-            return;
-        }
-        int first = 0;
-        int end = numWords;
-        while (first < end && first < fullWords && getLiteralWordAt(first) == 0) {
-            ++first;
-        }
-        while (end > first && end <= fullWords && getLiteralWordAt(end - 1) == 0) {
-            --end;
-        }
-        if (first > 0) {
-            container.addStreamOfEmptyWords(false, first);
-        }
-        if (end > first) {
-            container.addStreamOfLiteralWords(this.buffer, this.literalWordStartPosition + first, end - first);
-        }
-        if (end < numWords) {
-            container.addStreamOfEmptyWords(false, numWords - end);
+        writeLiteralWords(numWords, container);
+    }
+
+    private void writePackedLiteralWords(int numWords, BitmapStorage container, boolean negated) {
+        int i = 0;
+        while (i < numWords) {
+            long word = getLiteralWordAt(i);
+            if (negated) {
+                word = ~word;
+            }
+            if ((word == 0L) || (word == ~0L)) {
+                container.addWord(word);
+                ++i;
+                continue;
+            }
+            int j = i + 1;
+            while (j < numWords) {
+                long next = getLiteralWordAt(j);
+                if (negated) {
+                    next = ~next;
+                }
+                if ((next == 0L) || (next == ~0L)) {
+                    break;
+                }
+                ++j;
+            }
+            if (negated) {
+                container.addStreamOfNegatedLiteralWords(this.buffer, this.literalWordStartPosition + i, j - i);
+            } else {
+                container.addStreamOfLiteralWords(this.buffer, this.literalWordStartPosition + i, j - i);
+            }
+            i = j;
         }
     }
 
@@ -300,7 +307,7 @@ public final class IteratingBufferedRunningLengthWord implements IteratingRLW,
      * @param container where we write
      */
     public void writeNegatedLiteralWords(int numWords, BitmapStorage container) {
-        container.addStreamOfNegatedLiteralWords(this.buffer, this.literalWordStartPosition, numWords);
+        writePackedLiteralWords(numWords, container, true);
     }
 
     /**
@@ -317,10 +324,11 @@ public final class IteratingBufferedRunningLengthWord implements IteratingRLW,
         for (; ; ) {
             final long runningLength = runningLengthWord.getRunningLength();
             container.addStreamOfEmptyWords(runningLengthWord.getRunningBit(), runningLength);
-            container.addStreamOfLiteralWords(iterator.buffer(),
-                    iterator.literalWords() + runningLengthWord.literalWordOffset,
-                    runningLengthWord.getNumberOfLiteralWords()
-            );
+            final int literalStart = iterator.literalWords() + runningLengthWord.literalWordOffset;
+            final int literalCount = runningLengthWord.getNumberOfLiteralWords();
+            for (int k = 0; k < literalCount; ++k) {
+                container.addWord(iterator.buffer().getWord(literalStart + k));
+            }
             if (!iterator.hasNext())
                 break;
             runningLengthWord = new BufferedRunningLengthWord(iterator.next());

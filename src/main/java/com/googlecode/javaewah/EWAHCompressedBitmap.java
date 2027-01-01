@@ -436,6 +436,7 @@ public final class EWAHCompressedBitmap implements Cloneable, Externalizable,
         if (ADJUST_CONTAINER_SIZE_WHEN_AGGREGATING) {
             container.setSizeInBitsWithinLastWord(Math.max(sizeInBits(), a.sizeInBits()));
         }
+        normalizeStorage(container);
     }
 
     /**
@@ -533,6 +534,7 @@ public final class EWAHCompressedBitmap implements Cloneable, Externalizable,
             rlwi.discharge(container, Long.MAX_VALUE, resultSize);
         if (ADJUST_CONTAINER_SIZE_WHEN_AGGREGATING)
             container.setSizeInBitsWithinLastWord(resultSize);
+        normalizeStorage(container);
     }
 
     /**
@@ -813,6 +815,13 @@ public final class EWAHCompressedBitmap implements Cloneable, Externalizable,
             final int lw = i.literalWords();
             for (int k = 0; k < nlw ; ++k) {
                 long W = this.buffer.getWord(lw + k);
+                if (W == 0L) {
+                    continue;
+                }
+                if (W == ~0L) {
+                    karprabin += B;
+                    continue;
+                }
                 karprabin += B * (W & 0xFFFFFFFF);
                 karprabin += B * ((W>>>32) & 0xFFFFFFFF);
             }
@@ -941,6 +950,11 @@ public final class EWAHCompressedBitmap implements Cloneable, Externalizable,
      */
     @Override
     public void not() {
+        notInPlace();
+        normalizeEncoding();
+    }
+
+    private void notInPlace() {
         final EWAHIterator i = this.getEWAHIterator();
         if (!i.hasNext())
             return;
@@ -1075,6 +1089,7 @@ public final class EWAHCompressedBitmap implements Cloneable, Externalizable,
                 : rlwj;
         remaining.discharge(container);
         container.setSizeInBitsWithinLastWord(Math.max(sizeInBits(), a.sizeInBits()));
+        normalizeStorage(container);
     }
 
     /**
@@ -1242,8 +1257,14 @@ public final class EWAHCompressedBitmap implements Cloneable, Externalizable,
             );
         if (i < this.sizeInBits) {
             locateAndSet(i, value);
+            normalizeEncoding();
+        } else if (!value) {
+            setSizeInBits(i + 1, false);
         } else {
-            extendAndSet(i, value);
+            extendAndSet(i, true);
+            if ((this.sizeInBits % WORD_IN_BITS) != 0) {
+                setSizeInBitsWithinLastWord(this.sizeInBits);
+            }
         }
         return true;
     }
@@ -1407,6 +1428,79 @@ public final class EWAHCompressedBitmap implements Cloneable, Externalizable,
         RunningLengthWord.setNumberOfLiteralWords(this.buffer, pos, lw);
     }
 
+    static void normalizeStorage(final BitmapStorage container) {
+        if (container instanceof EWAHCompressedBitmap) {
+            ((EWAHCompressedBitmap) container).normalizeEncoding();
+        }
+    }
+
+    /**
+     * Rewrite the compressed words so that complete 0 and ~0 words are runs,
+     * the last partial word is a literal, adjacent runs are merged, and unused
+     * running bits are zero. The bit content and sizeInBits are unchanged.
+     */
+    void normalizeEncoding() {
+        final int savedSize = this.sizeInBits;
+        if (savedSize == 0) {
+            this.clear();
+            this.buffer.setWord(0, 0);
+            this.rlw.position = 0;
+            return;
+        }
+        final EWAHCompressedBitmap packed = new EWAHCompressedBitmap(
+                this.buffer.sizeInWords());
+        final EWAHIterator iterator = this.getEWAHIterator();
+        int wordIndex = 0;
+        final int totalWords = (savedSize + WORD_IN_BITS - 1) / WORD_IN_BITS;
+        final boolean lastPartial = (savedSize % WORD_IN_BITS) != 0;
+        while (iterator.hasNext()) {
+            final RunningLengthWord rlw1 = iterator.next();
+            long runLength = rlw1.getRunningLength();
+            if (runLength > 0) {
+                final boolean lastInRun = lastPartial
+                        && (wordIndex < totalWords)
+                        && (wordIndex + runLength >= totalWords);
+                if (lastInRun) {
+                    final long fullRun = (totalWords - 1) - wordIndex;
+                    if (fullRun > 0) {
+                        packed.addStreamOfEmptyWords(rlw1.getRunningBit(),
+                                fullRun);
+                    }
+                    final int usedBits = savedSize % WORD_IN_BITS;
+                    packed.addLiteralWord(rlw1.getRunningBit()
+                            ? ((~0L) >>> (WORD_IN_BITS - usedBits))
+                            : 0L);
+                    wordIndex = totalWords;
+                    break;
+                }
+                packed.addStreamOfEmptyWords(rlw1.getRunningBit(), runLength);
+                wordIndex += (int) runLength;
+            }
+            final int nlw = rlw1.getNumberOfLiteralWords();
+            final int lw = iterator.literalWords();
+            for (int k = 0; k < nlw; ++k) {
+                long word = this.buffer.getWord(lw + k);
+                final boolean isLast = lastPartial
+                        && (wordIndex == totalWords - 1);
+                if (isLast) {
+                    final int usedBits = savedSize % WORD_IN_BITS;
+                    word &= (~0L) >>> (WORD_IN_BITS - usedBits);
+                    packed.addLiteralWord(word);
+                } else {
+                    packed.addWord(word);
+                }
+                wordIndex++;
+            }
+        }
+        this.buffer.clear();
+        this.buffer.setWord(0, packed.buffer.getWord(0));
+        for (int p = 1; p < packed.buffer.sizeInWords(); ++p) {
+            this.buffer.push_back(packed.buffer.getWord(p));
+        }
+        this.sizeInBits = savedSize;
+        this.rlw.position = packed.rlw.position;
+    }
+
     @Override
     public void setSizeInBitsWithinLastWord(final int size) {
         // TODO: This method could be replaced with setSizeInBits
@@ -1497,6 +1591,7 @@ public final class EWAHCompressedBitmap implements Cloneable, Externalizable,
             }
             this.sizeInBits = size;
         }
+        normalizeEncoding();
         return true;
     }
 
@@ -1769,6 +1864,7 @@ public final class EWAHCompressedBitmap implements Cloneable, Externalizable,
         final IteratingBufferedRunningLengthWord remaining = i_remains ? rlwi : rlwj;
         remaining.discharge(container);
         container.setSizeInBitsWithinLastWord(Math.max(sizeInBits(), a.sizeInBits()));
+        normalizeStorage(container);
     }
 
     /**
@@ -1852,6 +1948,7 @@ public final class EWAHCompressedBitmap implements Cloneable, Externalizable,
             }
         }
         container.setSizeInBits(sizeInBits, false);
+        container.normalizeEncoding();
     }
 
     /**
@@ -2138,7 +2235,13 @@ public final class EWAHCompressedBitmap implements Cloneable, Externalizable,
                 }
             }
         }
-        answer.sizeInBits = this.sizeInBits + b;
+        final int targetSize = this.sizeInBits + b;
+        if (answer.sizeInBits > targetSize) {
+            answer.setSizeInBitsWithinLastWord(targetSize);
+        } else {
+            answer.sizeInBits = targetSize;
+        }
+        answer.normalizeEncoding();
         return answer;
     }
 

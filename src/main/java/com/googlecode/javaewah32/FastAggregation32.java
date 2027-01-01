@@ -85,6 +85,7 @@ public final class FastAggregation32 {
                     break;
                 }
         }
+        EWAHCompressedBitmap32.normalizeStorage(container);
     }
 
     /**
@@ -149,6 +150,7 @@ public final class FastAggregation32 {
 
         }
         container.setSizeInBitsWithinLastWord(range);
+        EWAHCompressedBitmap32.normalizeStorage(container);
     }
 
     /**
@@ -212,6 +214,7 @@ public final class FastAggregation32 {
             Arrays.fill(hardbitmap, 0);
         }
         container.setSizeInBitsWithinLastWord(range);
+        EWAHCompressedBitmap32.normalizeStorage(container);
     }
 
     /**

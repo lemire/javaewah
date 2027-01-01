@@ -148,6 +148,44 @@ public class EWAHCompressedBitmap32Test {
         Assert.assertEquals(expected.cardinality(), left.andNotCardinality(mask));
     }
 
+    @Test
+    public void operationsEmitUniquePackedEncoding() {
+        EWAHCompressedBitmap32 and = EWAHCompressedBitmap32.bitmapOf(0, 50)
+                .and(EWAHCompressedBitmap32.bitmapOf(0));
+        EWAHCompressedBitmap32 ones = new EWAHCompressedBitmap32();
+        for (int i = 32; i < 96; ++i) {
+            ones.set(i);
+        }
+        EWAHCompressedBitmap32 xor = and.xor(ones);
+        EWAHCompressedBitmap32 expectedXor = EWAHCompressedBitmap32.bitmapOf(0);
+        for (int i = 32; i < 96; ++i) {
+            expectedXor.set(i);
+        }
+        Assert.assertEquals(expectedXor.toDebugString(), xor.toDebugString());
+        Assert.assertEquals(expectedXor, xor);
+        Assert.assertEquals(expectedXor.hashCode(), xor.hashCode());
+
+        EWAHCompressedBitmap32 unordered = new EWAHCompressedBitmap32();
+        unordered.set(80);
+        unordered.set(5);
+        unordered.set(40);
+        EWAHCompressedBitmap32 ordered = EWAHCompressedBitmap32.bitmapOf(5, 40, 80);
+        Assert.assertEquals(ordered.toDebugString(), unordered.toDebugString());
+
+        EWAHCompressedBitmap32 negated = EWAHCompressedBitmap32.bitmapOf(0, 1, 32);
+        negated.not();
+        EWAHCompressedBitmap32 expectedNot = new EWAHCompressedBitmap32();
+        for (int i = 2; i < 32; ++i) {
+            expectedNot.set(i);
+        }
+        expectedNot.setSizeInBits(33, false);
+        Assert.assertEquals(expectedNot.toDebugString(), negated.toDebugString());
+
+        EWAHCompressedBitmap32 shifted = EWAHCompressedBitmap32.bitmapOf(0, 31).shift(1);
+        EWAHCompressedBitmap32 expectedShift = EWAHCompressedBitmap32.bitmapOf(1, 32);
+        Assert.assertEquals(expectedShift.toDebugString(), shifted.toDebugString());
+    }
+
     private static EWAHCompressedBitmap32 fullLiteralBlock() {
         EWAHCompressedBitmap32 bitmap = new EWAHCompressedBitmap32();
         // Compressing the leading zero leaves one slot for the next block.

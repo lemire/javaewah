@@ -63,14 +63,14 @@ public class NonEmptyVirtualStorage implements BitmapStorage {
     }
 
     /**
-     * throws a NonEmptyException exception when number is greater than 0
+     * throws a NonEmptyException exception if one of the negated words is
+     * non-zero
      */
     @Override
     public void addStreamOfNegatedLiteralWords(Buffer buffer, int start,
                                                int number) {
-        if (number > 0) {
-            throw nonEmptyException;
-        }
+        for (int x = start; x < start + number; ++x)
+            if (~buffer.getWord(x) != 0) throw nonEmptyException;
     }
 
     @Override
