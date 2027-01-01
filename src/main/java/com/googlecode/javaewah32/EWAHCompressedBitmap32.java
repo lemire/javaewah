@@ -513,7 +513,7 @@ public final class EWAHCompressedBitmap32 implements Cloneable, Externalizable,
                     prey.discardFirstWords(predator
                             .getRunningLength());
                 } else if (i_is_prey) {
-                    final int index = prey.discharge(container, predator.getRunningLength(), resultSize);
+                    final int index = prey.discharge(container, predator.getRunningLength(), true);
                     container.addStreamOfEmptyWords(false, predator.getRunningLength() - index);
                 } else {
                     final int index = prey.dischargeNegated(
@@ -538,7 +538,7 @@ public final class EWAHCompressedBitmap32 implements Cloneable, Externalizable,
             }
         }
         if (rlwi.size() > 0)
-            rlwi.discharge(container, Integer.MAX_VALUE, resultSize);
+            rlwi.discharge(container, Integer.MAX_VALUE, true);
         if (ADJUST_CONTAINER_SIZE_WHEN_AGGREGATING)
             container.setSizeInBitsWithinLastWord(resultSize);
     }
@@ -820,7 +820,14 @@ public final class EWAHCompressedBitmap32 implements Cloneable, Externalizable,
             final int nlw = i.rlw.getNumberOfLiteralWords();
             final int lw = i.literalWords();
             for (int k = 0; k < nlw; ++k) {
-                long W = this.buffer.getWord(lw + k);
+                int W = this.buffer.getWord(lw + k);
+                if (W == 0) {
+                    continue;
+                }
+                if (W == ~0) {
+                    karprabin += B;
+                    continue;
+                }
                 karprabin += (int) (B * W);
             }
         }
@@ -948,48 +955,23 @@ public final class EWAHCompressedBitmap32 implements Cloneable, Externalizable,
     @Override
     public void not() {
         final EWAHIterator32 i = this.getEWAHIterator();
-        if (!i.hasNext())
-            return;
-        while (true) {
+        while (i.hasNext()) {
             final RunningLengthWord32 rlw1 = i.next();
-            rlw1.setRunningBit(!rlw1.getRunningBit());
-            int nlw = rlw1.getNumberOfLiteralWords();
+            if (rlw1.getRunningLength() > 0) {
+                rlw1.setRunningBit(!rlw1.getRunningBit());
+            }
+            final int nlw = rlw1.getNumberOfLiteralWords();
             for (int j = 0; j < nlw; ++j) {
                 i.buffer().negateWord(i.literalWords() + j);
             }
-            if (!i.hasNext()) {// must potentially adjust the last
-                // literal word
-                final int usedbitsinlast = this.sizeInBits
-                        % WORD_IN_BITS;
-                if (usedbitsinlast == 0)
-                    return;
-                if (rlw1.getNumberOfLiteralWords() == 0) {
-                    if ((rlw1.getRunningLength() > 0)
-                            && (rlw1.getRunningBit())) {
-						if ((rlw1.getRunningLength() == 1)
-								&& (rlw1.position > 0)) {
-							// we need to prune ending
-							final EWAHIterator32 j = this.getEWAHIterator();
-							int newrlwpos = this.rlw.position;
-							while (j.hasNext()) {
-								RunningLengthWord32 r = j.next();
-								if (r.position < rlw1.position) {
-									newrlwpos = r.position;
-								} else break;
-							}
-							this.rlw.position = newrlwpos;
-							this.buffer.removeLastWord();
-						} else
-							rlw1.setRunningLength(rlw1.getRunningLength() - 1);
-                        this.insertLiteralWord((~0) >>> (WORD_IN_BITS - usedbitsinlast));
-                        
-                    }
-                    return;
-                }
-                i.buffer().andWord(i.literalWords()
-                        + rlw1.getNumberOfLiteralWords() - 1, (~0) >>> (WORD_IN_BITS - usedbitsinlast));
-                return;
-            }
+        }
+        final int usedBitsInLast = this.sizeInBits % WORD_IN_BITS;
+        if (usedBitsInLast == 0)
+            return;
+        if (this.rlw.getNumberOfLiteralWords() > 0) {
+            this.buffer.andLastWord((~0) >>> (WORD_IN_BITS - usedBitsInLast));
+        } else {
+            lastEmptyWordToLiteral(usedBitsInLast);
         }
     }
 
@@ -1246,168 +1228,318 @@ public final class EWAHCompressedBitmap32 implements Cloneable, Externalizable,
             );
         if (i < this.sizeInBits) {
             locateAndSet(i, value);
+        } else if (!value) {
+            setSizeInBits(i + 1, false);
         } else {
-            extendAndSet(i, value);
+            extendAndSet(i);
         }
         return true;
     }
 
     /**
-     * For internal use.
+     * For internal use. Sets a bit that is beyond sizeInBits.
      *
      * @param i the index
-     * @param value the value 
      */
-    private void extendAndSet(int i, boolean value) {
+    private void extendAndSet(int i) {
         final int dist = distanceInWords(i);
+        if (dist > 0) {
+            this.sizeInBits = i + 1;
+            // the last word may have been partial, it is now complete
+            if (this.rlw.getNumberOfLiteralWords() > 0 && this.buffer.getLastWord() == 0) {
+                packLastLiteralWord();
+            }
+            if (dist > 1) {
+                fastaddStreamOfEmptyWords(false, dist - 1);
+            }
+            insertLiteralWord(1 << (i % WORD_IN_BITS));
+            return;
+        }
+        if (this.rlw.getNumberOfLiteralWords() == 0) {
+            lastEmptyWordToLiteral(this.sizeInBits % WORD_IN_BITS);
+        }
         this.sizeInBits = i + 1;
-        if(value) {
-            if (dist > 0) {
-                // Let us trim the lone zero word if needed
-                if (this.rlw.getNumberOfLiteralWords() > 0 && this.buffer.getLastWord() == 0) {
-                    this.buffer.removeLastWord();
-                    this.rlw.setNumberOfLiteralWords(this.rlw.getNumberOfLiteralWords() - 1);
-                    insertEmptyWord(false);
-                }
-                if (dist > 1) {
-                    fastaddStreamOfEmptyWords(false, dist - 1);
-                }
-                insertLiteralWord(1 << (i % WORD_IN_BITS));
-            }
-            if (this.rlw.getNumberOfLiteralWords() == 0) {
-                this.rlw.setRunningLength(this.rlw.getRunningLength() - 1);
-                insertLiteralWord(1 << (i % WORD_IN_BITS));
-            }
-            this.buffer.orLastWord(1 << (i % WORD_IN_BITS));
-            if (this.buffer.getLastWord() == ~0) {
-                this.buffer.removeLastWord();
-                this.rlw.setNumberOfLiteralWords(this.rlw
-                        .getNumberOfLiteralWords() - 1);
-                // next we add one clean word
-                insertEmptyWord(true);
-            }
-        } else {
-            if (dist > 0) {
-                fastaddStreamOfEmptyWords(false, dist);
-            }
+        this.buffer.orLastWord(1 << (i % WORD_IN_BITS));
+        if (this.buffer.getLastWord() == ~0) {
+            packLastLiteralWord();
         }
     }
 
     /**
-     * For internal use.
+     * For internal use. Sets the value of a bit that is within sizeInBits.
      *
      * @param i the index
-     * @param value the value 
+     * @param value the value
      */
     private void locateAndSet(int i, boolean value) {
-        int nbits = 0;
         final int siw = this.buffer.sizeInWords();
-        for(int pos = 0; pos < siw; ) {
-            int rl = RunningLengthWord32.getRunningLength(this.buffer, pos);
-            boolean rb = RunningLengthWord32.getRunningBit(this.buffer, pos);
-            int lw = RunningLengthWord32.getNumberOfLiteralWords(this.buffer, pos);
-            int rbits = rl * WORD_IN_BITS;
-            if(i < nbits + rbits) {
-                setInRunningLength(value, i, nbits, pos, rl, rb, lw);
+        int k = i / WORD_IN_BITS; // index of the word, from the current marker
+        int back = 0; // distance to the previous marker
+        for (int pos = 0; pos < siw; ) {
+            final int lw = RunningLengthWord32.getNumberOfLiteralWords(this.buffer, pos);
+            final int words = RunningLengthWord32.getRunningLength(this.buffer, pos) + lw;
+            if (k < words) {
+                setInMarker(i, value, pos - back, pos, k);
                 return;
             }
-            nbits += rbits;
-            int lbits = lw * WORD_IN_BITS;
-            if(i < nbits + lbits) {
-                setInLiteralWords(value, i, nbits, pos, rl, rb, lw);
-                return;
-            }
-            nbits += lbits;
-            pos += lw + 1;
+            k -= words;
+            back = lw + 1;
+            pos += back;
         }
     }
 
-    private void setInRunningLength(boolean value, int i, int nbits, int pos, int rl, boolean rb, int lw) {
-        if(value != rb) {
-            int wordPosition = (i - nbits) / WORD_IN_BITS + 1;
-            int addedWords = (wordPosition==rl) ? 1 : 2;
-            this.buffer.expand(pos+1, addedWords);
-            int mask = 1 << i % WORD_IN_BITS;
-            this.buffer.setWord(pos+1, value ? mask : ~mask);
-            if(this.rlw.position >= pos+1) {
-                this.rlw.position += addedWords;
-            }
-            if(addedWords==1) {
-                setRLWInfo(pos, rb, rl-1, lw+1);
-            } else {
-                setRLWInfo(pos, rb, wordPosition-1, 1);
-                setRLWInfo(pos+2, rb, rl-wordPosition, lw);
-                if(this.rlw.position == pos) {
-                    this.rlw.position += 2;
+    /**
+     * For internal use. Sets the value of a bit in the word of index k (from
+     * zero) among the words of the marker at position pos.
+     */
+    private void setInMarker(int i, boolean value, int previous, int pos, int k) {
+        final int mask = 1 << (i % WORD_IN_BITS);
+        final int rl = RunningLengthWord32.getRunningLength(this.buffer, pos);
+        if (k < rl) {
+            if (RunningLengthWord32.getRunningBit(this.buffer, pos) != value) {
+                final int newWord = value ? mask : ~mask;
+                if (!splitRun(previous, pos, k, newWord)) {
+                    replaceWord(previous, pos, k, newWord);
                 }
             }
+            return;
+        }
+        final int literal = k - rl;
+        final int wordPosition = pos + 1 + literal;
+        final int oldWord = this.buffer.getWord(wordPosition);
+        final int newWord = value ? oldWord | mask : oldWord & ~mask;
+        if ((newWord != 0 && newWord != ~0) || newWord == oldWord
+                // the last word remains a literal when it is partial
+                || i / WORD_IN_BITS == this.sizeInBits / WORD_IN_BITS) {
+            this.buffer.setWord(wordPosition, newWord);
+        } else if (!literalToRun(pos, literal, value)) {
+            replaceWord(previous, pos, k, newWord);
         }
     }
 
-    private void setInLiteralWords(boolean value, int i, int nbits, int pos, int rl, boolean rb, int lw) {
-        int wordPosition = (i - nbits) / WORD_IN_BITS + 1;
-        int mask = 1 << i % WORD_IN_BITS;
-        if(value) {
-            this.buffer.orWord(pos + wordPosition, mask);
+    /**
+     * For internal use. Replaces the word of index k in the run of the marker
+     * at position pos by a literal word, without moving words between markers.
+     *
+     * @return false if nothing was done because a marker is full
+     */
+    private boolean splitRun(int previous, int pos, int k, int newWord) {
+        final boolean rb = RunningLengthWord32.getRunningBit(this.buffer, pos);
+        final int rl = RunningLengthWord32.getRunningLength(this.buffer, pos);
+        final int lw = RunningLengthWord32.getNumberOfLiteralWords(this.buffer, pos);
+        final int after = rl - k - 1;
+        if (rl == RunningLengthWord32.LARGEST_RUNNING_LENGTH_COUNT
+                || lw == RunningLengthWord32.LARGEST_LITERAL_COUNT) {
+            return false;
+        }
+        if (k == 0 && pos > 0) {
+            // the literal word belongs to the previous marker
+            final int literals = RunningLengthWord32.getNumberOfLiteralWords(this.buffer, previous);
+            if (literals + 1 + (after == 0 ? lw : 0) > RunningLengthWord32.LARGEST_LITERAL_COUNT) {
+                return false;
+            }
+            if (after == 0) {
+                // it takes the place of the marker
+                RunningLengthWord32.setNumberOfLiteralWords(this.buffer, previous, literals + 1 + lw);
+                this.buffer.setWord(pos, newWord);
+                if (this.rlw.position == pos) {
+                    this.rlw.position = previous;
+                }
+            } else {
+                RunningLengthWord32.setNumberOfLiteralWords(this.buffer, previous, literals + 1);
+                this.buffer.expand(pos, 1);
+                this.buffer.setWord(pos, newWord);
+                setRLWInfo(pos + 1, rb, after, lw);
+                if (this.rlw.position >= pos) {
+                    this.rlw.position++;
+                }
+            }
+            return true;
+        }
+        final int addedWords = after == 0 ? 1 : 2;
+        this.buffer.expand(pos + 1, addedWords);
+        this.buffer.setWord(pos + 1, newWord);
+        if (after == 0) {
+            setRLWInfo(pos, rb && k > 0, k, lw + 1);
         } else {
-            this.buffer.andWord(pos + wordPosition, ~mask);
+            setRLWInfo(pos, rb && k > 0, k, 1);
+            setRLWInfo(pos + 2, rb, after, lw);
         }
-        int emptyWord = value ? ~0 : 0;
-        if(this.buffer.getWord(pos + wordPosition) == emptyWord) {
-            boolean canMergeInCurrentRLW = mergeLiteralWordInCurrentRunningLength(value, rb, rl, wordPosition);
-            boolean canMergeInNextRLW = mergeLiteralWordInNextRunningLength(value, lw, pos, wordPosition);
-            if(canMergeInCurrentRLW && canMergeInNextRLW) {
-                int nextRl = RunningLengthWord32.getRunningLength(this.buffer, pos + 2);
-                int nextLw = RunningLengthWord32.getNumberOfLiteralWords(this.buffer, pos + 2);
-                this.buffer.collapse(pos,  2);
-                setRLWInfo(pos, value, rl + 1 + nextRl, nextLw);
-                if(this.rlw.position >= pos+2) {
-                    this.rlw.position -= 2;
-                }
-            } else if(canMergeInCurrentRLW) {
-                this.buffer.collapse(pos + 1, 1);
-                setRLWInfo(pos, value, rl+1, lw-1);
-                if(this.rlw.position >= pos+2) {
-                    this.rlw.position--;
-                }
-            } else if(canMergeInNextRLW) {
-                int nextRLWPos = pos + lw + 1;
-                int nextRl = RunningLengthWord32.getRunningLength(this.buffer, nextRLWPos);
-                int nextLw = RunningLengthWord32.getNumberOfLiteralWords(this.buffer, nextRLWPos);
-                this.buffer.collapse(pos+wordPosition, 1);
-                setRLWInfo(pos, rb, rl, lw-1);
-                setRLWInfo(pos+wordPosition, value, nextRl+1, nextLw);
-                if(this.rlw.position >= nextRLWPos) {
-                    this.rlw.position -= lw + 1 - wordPosition;
-                }
-            } else {
-                setRLWInfo(pos, rb, rl, wordPosition-1);
-                setRLWInfo(pos+wordPosition, value, 1, lw-wordPosition);
-                if(this.rlw.position == pos) {
-                    this.rlw.position += wordPosition;
-                }
+        if (this.rlw.position > pos || (this.rlw.position == pos && after > 0)) {
+            this.rlw.position += addedWords;
+        }
+        return true;
+    }
+
+    /**
+     * For internal use. Makes a literal word of the marker at position pos
+     * part of a run, without moving words between markers.
+     *
+     * @param literal index of the literal word (from zero)
+     * @return false if nothing was done because a marker is full
+     */
+    private boolean literalToRun(int pos, int literal, boolean value) {
+        final boolean rb = RunningLengthWord32.getRunningBit(this.buffer, pos);
+        final int rl = RunningLengthWord32.getRunningLength(this.buffer, pos);
+        final int lw = RunningLengthWord32.getNumberOfLiteralWords(this.buffer, pos);
+        final int after = lw - literal - 1;
+        final int next = pos + lw + 1;
+        final boolean joinsRun = literal == 0 && (rl == 0 || rb == value);
+        final boolean joinsNext = after == 0 && next < this.buffer.sizeInWords()
+                && RunningLengthWord32.getRunningBit(this.buffer, next) == value;
+        final int nextRl = joinsNext ? RunningLengthWord32.getRunningLength(this.buffer, next) : 0;
+        if (lw == RunningLengthWord32.LARGEST_LITERAL_COUNT
+                || (joinsRun ? rl : 0) + nextRl >= RunningLengthWord32.LARGEST_RUNNING_LENGTH_COUNT) {
+            return false;
+        }
+        int growth = 0;
+        if (joinsRun && joinsNext) {
+            final int nextLw = RunningLengthWord32.getNumberOfLiteralWords(this.buffer, next);
+            this.buffer.collapse(pos, 2);
+            setRLWInfo(pos, value, rl + 1 + nextRl, nextLw);
+            growth = -2;
+        } else if (joinsRun) {
+            this.buffer.collapse(pos + 1, 1);
+            setRLWInfo(pos, value, rl + 1, lw - 1);
+            growth = -1;
+        } else if (joinsNext) {
+            RunningLengthWord32.setNumberOfLiteralWords(this.buffer, pos, literal);
+            RunningLengthWord32.setRunningLength(this.buffer, next, nextRl + 1);
+            this.buffer.collapse(next - 1, 1);
+            growth = -1;
+        } else {
+            // the literal word becomes a marker
+            RunningLengthWord32.setNumberOfLiteralWords(this.buffer, pos, literal);
+            setRLWInfo(pos + 1 + literal, value, 1, after);
+            if (this.rlw.position == pos) {
+                this.rlw.position = pos + 1 + literal;
             }
         }
-    }
-
-    private boolean mergeLiteralWordInCurrentRunningLength(boolean value, boolean rb, int rl, int wordPosition) {
-        return (value==rb || rl==0) && wordPosition==1;
-    }
-
-    private boolean mergeLiteralWordInNextRunningLength(boolean value, int lw, int pos, int wordPosition) {
-        int nextRLWPos = pos + lw + 1;
-        if(lw==wordPosition && nextRLWPos<this.buffer.sizeInWords()) {
-            int nextRl = RunningLengthWord32.getRunningLength(this.buffer, nextRLWPos);
-            boolean nextRb = RunningLengthWord32.getRunningBit(this.buffer, nextRLWPos);
-            return (value==nextRb || nextRl == 0);
+        if (this.rlw.position > pos) {
+            this.rlw.position += growth;
         }
-        return false;
+        return true;
     }
 
     private void setRLWInfo(int pos, boolean rb, int rl, int lw) {
         RunningLengthWord32.setRunningBit(this.buffer, pos, rb);
         RunningLengthWord32.setRunningLength(this.buffer, pos, rl);
         RunningLengthWord32.setNumberOfLiteralWords(this.buffer, pos, lw);
+    }
+
+    /**
+     * For internal use. Replaces the word of index k among the words of the
+     * marker at position pos when this changes the markers. We only rewrite
+     * the markers that are affected: the encoding remains packed.
+     *
+     * @param previous position of the previous marker (pos if there is none)
+     */
+    private void replaceWord(int previous, int pos, int k, int newWord) {
+        final int rl = RunningLengthWord32.getRunningLength(this.buffer, pos);
+        final int lw = RunningLengthWord32.getNumberOfLiteralWords(this.buffer, pos);
+        final boolean rb = RunningLengthWord32.getRunningBit(this.buffer, pos);
+        final EWAHCompressedBitmap32 packed = new EWAHCompressedBitmap32();
+        // The first word of a marker may have to join the previous marker.
+        final int start = k == 0 ? previous : pos;
+        if (start < pos) {
+            packed.addMarker(this.buffer, start);
+        }
+        if (k < rl) {
+            packed.addStreamOfEmptyWords(rb, k);
+            packed.addWord(newWord);
+            packed.addStreamOfEmptyWords(rb, rl - k - 1);
+            packed.addStreamOfLiteralWords(this.buffer, pos + 1, lw);
+        } else {
+            final int literal = k - rl;
+            packed.addStreamOfEmptyWords(rb, rl);
+            packed.addStreamOfLiteralWords(this.buffer, pos + 1, literal);
+            packed.addWord(newWord);
+            packed.addStreamOfLiteralWords(this.buffer, pos + 2 + literal, lw - literal - 1);
+        }
+        int end = pos + 1 + lw;
+        while (end < this.buffer.sizeInWords() && packed.canExtendWith(this.buffer, end)) {
+            packed.addMarker(this.buffer, end);
+            end += 1 + RunningLengthWord32.getNumberOfLiteralWords(this.buffer, end);
+        }
+        final int newLength = packed.buffer.sizeInWords();
+        final int growth = newLength - (end - start);
+        if (growth > 0) {
+            this.buffer.expand(end, growth);
+        } else if (growth < 0) {
+            this.buffer.collapse(end + growth, -growth);
+        }
+        for (int j = 0; j < newLength; ++j) {
+            this.buffer.setWord(start + j, packed.buffer.getWord(j));
+        }
+        if (this.rlw.position >= end) {
+            this.rlw.position += growth;
+        } else {
+            this.rlw.position = start + packed.rlw.position;
+        }
+    }
+
+    /**
+     * For internal use. Appends the words of a marker of the given buffer.
+     */
+    private void addMarker(final Buffer32 source, final int pos) {
+        addStreamOfEmptyWords(RunningLengthWord32.getRunningBit(source, pos),
+                RunningLengthWord32.getRunningLength(source, pos));
+        addStreamOfLiteralWords(source, pos + 1,
+                RunningLengthWord32.getNumberOfLiteralWords(source, pos));
+    }
+
+    /**
+     * For internal use. Checks whether the words of the given marker would
+     * join our last marker if they were appended.
+     */
+    private boolean canExtendWith(final Buffer32 source, final int pos) {
+        final int literals = this.rlw.getNumberOfLiteralWords();
+        if (RunningLengthWord32.getRunningLength(source, pos) == 0) {
+            return literals < RunningLengthWord32.LARGEST_LITERAL_COUNT;
+        }
+        return literals == 0
+                && this.rlw.getRunningBit() == RunningLengthWord32.getRunningBit(source, pos)
+                && this.rlw.getRunningLength() < RunningLengthWord32.LARGEST_RUNNING_LENGTH_COUNT;
+    }
+
+    /**
+     * For internal use. The last word is part of a run but it is only
+     * partially used: make it a literal word.
+     */
+    private void lastEmptyWordToLiteral(final int usedBitsInLast) {
+        final int runningLength = this.rlw.getRunningLength();
+        final boolean ones = runningLength > 0 && this.rlw.getRunningBit();
+        if (runningLength > 1) {
+            this.rlw.setRunningLength(runningLength - 1);
+        } else if (this.rlw.position == 0) {
+            this.buffer.setWord(0, 0);
+        } else {
+            // the marker is no longer needed
+            int previous = 0;
+            for (int pos = 0; pos < this.rlw.position; ) {
+                previous = pos;
+                pos += 1 + RunningLengthWord32.getNumberOfLiteralWords(this.buffer, pos);
+            }
+            this.buffer.removeLastWord();
+            this.rlw.position = previous;
+        }
+        insertLiteralWord(ones ? (~0) >>> (WORD_IN_BITS - usedBitsInLast) : 0);
+    }
+
+    /**
+     * For internal use. The last word is now complete: if it is a literal
+     * word made only of zeros or only of ones, make it part of a run.
+     */
+    private void packLastLiteralWord() {
+        final int literals = this.rlw.getNumberOfLiteralWords();
+        if (literals == 0)
+            return;
+        final int lastWord = this.buffer.getLastWord();
+        if (lastWord == 0 || lastWord == ~0) {
+            this.buffer.removeLastWord();
+            this.rlw.setNumberOfLiteralWords(literals - 1);
+            insertEmptyWord(lastWord != 0);
+        }
     }
 
     /**
@@ -1427,17 +1559,13 @@ public final class EWAHCompressedBitmap32 implements Cloneable, Externalizable,
             );
         this.sizeInBits = size;
         final int usedBitsInLast = this.sizeInBits % WORD_IN_BITS;
-        if (usedBitsInLast == 0)
-            return;
-        if (this.rlw.getNumberOfLiteralWords() == 0) {
-            if (this.rlw.getRunningLength() > 0) {
-                this.rlw.setRunningLength(this.rlw .getRunningLength() - 1);
-                final int word = this.rlw.getRunningBit() ? (~0) >>> (WORD_IN_BITS - usedBitsInLast) : 0;
-                this.insertLiteralWord(word);
-            }
-            return;
+        if (usedBitsInLast == 0) {
+            packLastLiteralWord();
+        } else if (this.rlw.getNumberOfLiteralWords() > 0) {
+            this.buffer.andLastWord((~0) >>> (WORD_IN_BITS - usedBitsInLast));
+        } else {
+            lastEmptyWordToLiteral(usedBitsInLast);
         }
-        this.buffer.andLastWord((~0) >>> (WORD_IN_BITS - usedBitsInLast));
     }
 
     /**
@@ -1457,52 +1585,26 @@ public final class EWAHCompressedBitmap32 implements Cloneable, Externalizable,
         if (size <= this.sizeInBits) {
             return false;
         }
-        if ((this.sizeInBits % WORD_IN_BITS) != 0) {
-            if (!defaultValue) {
-                if (this.rlw.getNumberOfLiteralWords() > 0) {
-                    final int bitsToAdd = size - this.sizeInBits;
-                    final int usedBitsInLast = this.sizeInBits % WORD_IN_BITS;
-                    final int freeBitsInLast = WORD_IN_BITS - usedBitsInLast;
-                    if (this.buffer.getLastWord() == 0) {
-                        this.rlw.setNumberOfLiteralWords(this.rlw.getNumberOfLiteralWords() - 1);
-                        this.buffer.removeLastWord();
-                        this.sizeInBits -= usedBitsInLast;
-                    } else if (usedBitsInLast > 0) {
-                        this.sizeInBits += Math.min(bitsToAdd, freeBitsInLast);
-                    }
-                }
-            } else {
-                if (this.rlw.getNumberOfLiteralWords() == 0) {
-                    this.rlw.setRunningLength(this.rlw.getRunningLength() - 1);
-                    insertLiteralWord(0);
-                }
-                final int maskWidth = Math.min(WORD_IN_BITS - this.sizeInBits % WORD_IN_BITS,
-                                               size - this.sizeInBits);
-                final int maskShift = this.sizeInBits % WORD_IN_BITS;
-                final int mask = ((~0) >>> (WORD_IN_BITS - maskWidth)) << maskShift;
-                this.buffer.orLastWord(mask);
-                if (this.buffer.getLastWord() == ~0) {
-                    this.buffer.removeLastWord();
-                    this.rlw.setNumberOfLiteralWords(this.rlw.getNumberOfLiteralWords() - 1);
-                    insertEmptyWord(true);
-                }
-                this.sizeInBits += maskWidth;
+        final int usedBitsInLast = this.sizeInBits % WORD_IN_BITS;
+        if (usedBitsInLast != 0) {
+            // we first fill the last word
+            if (this.rlw.getNumberOfLiteralWords() == 0) {
+                lastEmptyWordToLiteral(usedBitsInLast);
+            }
+            final int bitsToAdd = Math.min(WORD_IN_BITS - usedBitsInLast, size - this.sizeInBits);
+            if (defaultValue) {
+                this.buffer.orLastWord(((~0) >>> (WORD_IN_BITS - bitsToAdd)) << usedBitsInLast);
+            }
+            this.sizeInBits += bitsToAdd;
+            if (this.sizeInBits % WORD_IN_BITS == 0) {
+                packLastLiteralWord();
             }
         }
         this.addStreamOfEmptyWords(defaultValue,
                 (size / WORD_IN_BITS) - (this.sizeInBits / WORD_IN_BITS)
         );
         if (this.sizeInBits < size) {
-            final int dist = distanceInWords(size - 1);
-            if (dist > 0) {
-                insertLiteralWord(0);
-            }
-            if (defaultValue) {
-                final int maskWidth = size - this.sizeInBits;
-                final int maskShift = this.sizeInBits % WORD_IN_BITS;
-                final int mask = ((~0) >>> (WORD_IN_BITS - maskWidth)) << maskShift;
-                this.buffer.orLastWord(mask);
-            }
+            insertLiteralWord(defaultValue ? (~0) >>> (WORD_IN_BITS - (size - this.sizeInBits)) : 0);
             this.sizeInBits = size;
         }
         return true;
@@ -2144,7 +2246,7 @@ public final class EWAHCompressedBitmap32 implements Cloneable, Externalizable,
                 }
             }
         }
-        answer.sizeInBits = this.sizeInBits + b;
+        answer.setSizeInBitsWithinLastWord(this.sizeInBits + b);
         return answer;
     }
     /**

@@ -141,6 +141,128 @@ public class EWAHCompressedBitmapTest {
         Assert.assertEquals(expected.cardinality(), left.andNotCardinality(mask));
     }
 
+    private static EWAHCompressedBitmap fromBits(java.util.BitSet bits, int size) {
+        EWAHCompressedBitmap answer = new EWAHCompressedBitmap();
+        for (int i = bits.nextSetBit(0); i >= 0; i = bits.nextSetBit(i + 1)) {
+            answer.set(i);
+        }
+        answer.setSizeInBits(size, false);
+        return answer;
+    }
+
+    @Test
+    public void setSizeInBitsWithinLastWordIsPacked() {
+        EWAHCompressedBitmap shrunk = new EWAHCompressedBitmap();
+        shrunk.setSizeInBits(64, true);
+        shrunk.setSizeInBitsWithinLastWord(64 / 2 + 3);
+        EWAHCompressedBitmap expected = new EWAHCompressedBitmap();
+        expected.setSizeInBits(64 / 2 + 3, true);
+        Assert.assertEquals(expected.toDebugString(), shrunk.toDebugString());
+
+        EWAHCompressedBitmap grown = new EWAHCompressedBitmap();
+        grown.setSizeInBits(1, false);
+        grown.setSizeInBitsWithinLastWord(64);
+        expected = new EWAHCompressedBitmap();
+        expected.setSizeInBits(64, false);
+        Assert.assertEquals(expected.toDebugString(), grown.toDebugString());
+    }
+
+    @Test
+    public void inPlaceUpdatesArePacked() {
+        java.util.Random random = new java.util.Random(1234);
+        for (int size = 64 - 1; size < 12 * 64; size += 2 * 64 + 1) {
+            EWAHCompressedBitmap bitmap = new EWAHCompressedBitmap();
+            bitmap.setSizeInBits(size, false);
+            java.util.BitSet bits = new java.util.BitSet();
+            for (int k = 0; k < 60; ++k) {
+                // fill or clear most of a word, so that runs come and go
+                int start = random.nextInt(size) / 64 * 64;
+                boolean value = random.nextBoolean();
+                for (int i = start; i < Math.min(start + 64, size); ++i) {
+                    if (random.nextInt(4 * 64) == 0) {
+                        continue;
+                    }
+                    if (value) {
+                        bitmap.set(i);
+                    } else {
+                        bitmap.clear(i);
+                    }
+                    bits.set(i, value);
+                }
+                Assert.assertEquals(fromBits(bits, size).toDebugString(), bitmap.toDebugString());
+            }
+        }
+    }
+
+    @Test
+    public void inPlaceUpdatesWithFullMarkersArePacked() {
+        int maxRun = (int) Math.min(70000, RunningLengthWord.LARGEST_RUNNING_LENGTH_COUNT);
+        int maxLiterals = Math.min(40000, RunningLengthWord.LARGEST_LITERAL_COUNT);
+        int[] words = {0, 1, maxRun - 1, maxRun, maxRun + 1, 2 * maxRun};
+        for (int word : words) {
+            EWAHCompressedBitmap bitmap = new EWAHCompressedBitmap();
+            bitmap.setSizeInBits((2 * maxRun + 5) * 64, false);
+            String before = bitmap.toDebugString();
+            java.util.BitSet bits = new java.util.BitSet();
+            bits.set(word * 64 + 7);
+            bitmap.set(word * 64 + 7);
+            Assert.assertEquals(fromBits(bits, bitmap.sizeInBits()).toDebugString(), bitmap.toDebugString());
+            bitmap.clear(word * 64 + 7);
+            Assert.assertEquals(before, bitmap.toDebugString());
+        }
+        for (int word : new int[]{0, 1, maxLiterals - 1, maxLiterals, maxLiterals + 1}) {
+            java.util.BitSet bits = new java.util.BitSet();
+            for (int i = 0; i < 2 * maxLiterals + 5; ++i) {
+                bits.set(i * 64 + 3);
+            }
+            EWAHCompressedBitmap bitmap = fromBits(bits, (2 * maxLiterals + 5) * 64);
+            String before = bitmap.toDebugString();
+            bitmap.clear(word * 64 + 3);
+            bits.clear(word * 64 + 3);
+            Assert.assertEquals(fromBits(bits, bitmap.sizeInBits()).toDebugString(), bitmap.toDebugString());
+            bitmap.set(word * 64 + 3);
+            Assert.assertEquals(before, bitmap.toDebugString());
+        }
+    }
+
+    @Test
+    public void operationsEmitUniquePackedEncoding() {
+        EWAHCompressedBitmap and = EWAHCompressedBitmap.bitmapOf(0, 100)
+                .and(EWAHCompressedBitmap.bitmapOf(0));
+        EWAHCompressedBitmap ones = new EWAHCompressedBitmap();
+        for (int i = 64; i < 192; ++i) {
+            ones.set(i);
+        }
+        EWAHCompressedBitmap xor = and.xor(ones);
+        EWAHCompressedBitmap expectedXor = EWAHCompressedBitmap.bitmapOf(0);
+        for (int i = 64; i < 192; ++i) {
+            expectedXor.set(i);
+        }
+        Assert.assertEquals(expectedXor.toDebugString(), xor.toDebugString());
+        Assert.assertEquals(expectedXor, xor);
+        Assert.assertEquals(expectedXor.hashCode(), xor.hashCode());
+
+        EWAHCompressedBitmap unordered = new EWAHCompressedBitmap();
+        unordered.set(200);
+        unordered.set(5);
+        unordered.set(70);
+        EWAHCompressedBitmap ordered = EWAHCompressedBitmap.bitmapOf(5, 70, 200);
+        Assert.assertEquals(ordered.toDebugString(), unordered.toDebugString());
+
+        EWAHCompressedBitmap negated = EWAHCompressedBitmap.bitmapOf(0, 1, 64);
+        negated.not();
+        EWAHCompressedBitmap expectedNot = new EWAHCompressedBitmap();
+        for (int i = 2; i < 64; ++i) {
+            expectedNot.set(i);
+        }
+        expectedNot.setSizeInBits(65, false);
+        Assert.assertEquals(expectedNot.toDebugString(), negated.toDebugString());
+
+        EWAHCompressedBitmap shifted = EWAHCompressedBitmap.bitmapOf(0, 63).shift(1);
+        EWAHCompressedBitmap expectedShift = EWAHCompressedBitmap.bitmapOf(1, 64);
+        Assert.assertEquals(expectedShift.toDebugString(), shifted.toDebugString());
+    }
+
 	@Test
 	public void swaptest() {
 		EWAHCompressedBitmap x = EWAHCompressedBitmap.bitmapOf(1,2,3);

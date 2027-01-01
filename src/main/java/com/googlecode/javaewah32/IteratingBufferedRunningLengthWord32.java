@@ -100,16 +100,11 @@ public final class IteratingBufferedRunningLengthWord32 implements
      * @return how many written
      */
     public int discharge(BitmapStorage32 container, int max) {
-        return discharge(container, max, 0);
+        return discharge(container, max, false);
     }
 
-    // For andNot, resultSize bounds the words that can become complete zero runs.
-    int discharge(BitmapStorage32 container, int max, int resultSize) {
-        int fullWords = 0;
-        if (resultSize > 0 && container instanceof EWAHCompressedBitmap32) {
-            final int remainingBits = resultSize - ((EWAHCompressedBitmap32) container).sizeInBits();
-            fullWords = remainingBits / EWAHCompressedBitmap32.WORD_IN_BITS;
-        }
+    // See writeLiteralWords for packEnds.
+    int discharge(BitmapStorage32 container, int max, boolean packEnds) {
       int index = 0;
       while (true) {
         if (index + getRunningLength() > max) {
@@ -122,13 +117,13 @@ public final class IteratingBufferedRunningLengthWord32 implements
         index += getRunningLength();
         if (getNumberOfLiteralWords() + index > max) {
           final int offset = max - index;
-          writeLiteralWords(offset, container, fullWords - index);
+          writeLiteralWords(offset, container, packEnds);
           this.brlw.RunningLength = 0;
           this.brlw.NumberOfLiteralWords -= offset;
           this.literalWordStartPosition += offset;
           return max;
         }
-        writeLiteralWords(getNumberOfLiteralWords(), container, fullWords - index);
+        writeLiteralWords(getNumberOfLiteralWords(), container, packEnds);
         index += getNumberOfLiteralWords();
         if(!next()) break;
       }
@@ -266,38 +261,44 @@ public final class IteratingBufferedRunningLengthWord32 implements
      * @param container where we write the data
      */
     public void writeLiteralWords(int numWords, BitmapStorage32 container) {
-        container.addStreamOfLiteralWords(this.buffer,
-                this.literalWordStartPosition, numWords);
+        writeLiteralWords(numWords, container, false);
     }
 
-    // Only the edges of a copied block can join adjacent runs. Leave its
-    // interior in one bulk copy, including any final partial literal.
-    private void writeLiteralWords(int numWords, BitmapStorage32 container, int fullWords) {
-        if (fullWords <= 0) {
-            writeLiteralWords(numWords, container);
-            return;
-        }
+    private void writeLiteralWords(int numWords, BitmapStorage32 container, boolean packEnds) {
+        writeLiteralWords(this.buffer, this.literalWordStartPosition, numWords, container, packEnds);
+    }
+
+    // In a packed bitmap, only the very last literal word may be 0 or ~0: if it
+    // is no longer the last word, it must become a run. Thus we only check the
+    // blocks at the end of the buffer. Bitmaps that are not packed may have more
+    // such words: with packEnds, we pack those at the ends of any block.
+    private static void writeLiteralWords(Buffer32 buffer, int start, int numWords, BitmapStorage32 container,
+                                          boolean packEnds) {
         if (numWords == 1) {
-            container.addWord(getLiteralWordAt(0));
+            container.addWord(buffer.getWord(start));
             return;
         }
-        int first = 0;
-        int end = numWords;
-        while (first < end && first < fullWords && getLiteralWordAt(first) == 0) {
-            ++first;
+        int first = start;
+        final int end = start + numWords;
+        if (!packEnds && end < buffer.sizeInWords()) {
+            container.addStreamOfLiteralWords(buffer, first, numWords);
+            return;
         }
-        while (end > first && end <= fullWords && getLiteralWordAt(end - 1) == 0) {
-            --end;
+        while (first < end && isEmptyWord(buffer.getWord(first))) {
+            container.addWord(buffer.getWord(first++));
         }
-        if (first > 0) {
-            container.addStreamOfEmptyWords(false, first);
+        int last = end;
+        while (last > first && isEmptyWord(buffer.getWord(last - 1))) {
+            --last;
         }
-        if (end > first) {
-            container.addStreamOfLiteralWords(this.buffer, this.literalWordStartPosition + first, end - first);
+        container.addStreamOfLiteralWords(buffer, first, last - first);
+        while (last < end) {
+            container.addWord(buffer.getWord(last++));
         }
-        if (end < numWords) {
-            container.addStreamOfEmptyWords(false, numWords - end);
-        }
+    }
+
+    private static boolean isEmptyWord(int word) {
+        return word == 0 || word == ~0;
     }
 
     /**
@@ -307,10 +308,28 @@ public final class IteratingBufferedRunningLengthWord32 implements
      * @param numWords  number of words to be written
      * @param container where we write the data
      */
-    public void writeNegatedLiteralWords(int numWords,
-                                         BitmapStorage32 container) {
-        container.addStreamOfNegatedLiteralWords(this.buffer,
-                this.literalWordStartPosition, numWords);
+    public void writeNegatedLiteralWords(int numWords, BitmapStorage32 container) {
+        if (numWords == 1) {
+            container.addWord(~getLiteralWordAt(0));
+            return;
+        }
+        int first = this.literalWordStartPosition;
+        final int end = first + numWords;
+        if (end < this.buffer.sizeInWords()) {
+            container.addStreamOfNegatedLiteralWords(this.buffer, first, numWords);
+            return;
+        }
+        while (first < end && isEmptyWord(this.buffer.getWord(first))) {
+            container.addWord(~this.buffer.getWord(first++));
+        }
+        int last = end;
+        while (last > first && isEmptyWord(this.buffer.getWord(last - 1))) {
+            --last;
+        }
+        container.addStreamOfNegatedLiteralWords(this.buffer, first, last - first);
+        while (last < end) {
+            container.addWord(~this.buffer.getWord(last++));
+        }
     }
 
     /**
@@ -331,11 +350,9 @@ public final class IteratingBufferedRunningLengthWord32 implements
             container.addStreamOfEmptyWords(
                     runningLengthWord.getRunningBit(),
                     runningLength);
-            container.addStreamOfLiteralWords(iterator.buffer(),
-                    iterator.literalWords()
-                            + runningLengthWord.literalWordOffset,
-                    runningLengthWord.getNumberOfLiteralWords()
-            );
+            writeLiteralWords(iterator.buffer(),
+                    iterator.literalWords() + runningLengthWord.literalWordOffset,
+                    runningLengthWord.getNumberOfLiteralWords(), container, false);
             if (!iterator.hasNext())
                 break;
             runningLengthWord = new BufferedRunningLengthWord32(
