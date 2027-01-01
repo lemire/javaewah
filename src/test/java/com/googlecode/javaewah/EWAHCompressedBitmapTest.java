@@ -524,6 +524,38 @@ public class EWAHCompressedBitmapTest {
         Assert.assertEquals(bm1.hashCode(), bm2.hashCode());
         Assert.assertEquals(bm3.hashCode(), bm2.hashCode());
     }
+
+    @Test
+    public void equalsWithLiteralWordOfOnes() {
+        // the xor turns the zero word at the end of the "and" into a literal word of ones
+        EWAHCompressedBitmap and = EWAHCompressedBitmap.bitmapOf(0, 100).and(EWAHCompressedBitmap.bitmapOf(0));
+        EWAHCompressedBitmap ones = new EWAHCompressedBitmap();
+        EWAHCompressedBitmap expected = EWAHCompressedBitmap.bitmapOf(0);
+        for (int i = 64; i < 192; ++i) {
+            ones.set(i);
+            expected.set(i);
+        }
+        EWAHCompressedBitmap result = and.xor(ones);
+        Assert.assertArrayEquals(expected.toArray(), result.toArray());
+        Assert.assertTrue(result.equals(expected));
+        Assert.assertTrue(expected.equals(result));
+        Assert.assertEquals(expected.hashCode(), result.hashCode());
+    }
+
+    @Test
+    public void equalsLiteralWordOfOnesAndRun() {
+        EWAHCompressedBitmap literal = new EWAHCompressedBitmap();
+        literal.addLiteralWord(~0l);
+        EWAHCompressedBitmap run = new EWAHCompressedBitmap();
+        run.addWord(~0l);
+        Assert.assertTrue(literal.equals(run));
+        Assert.assertTrue(run.equals(literal));
+        Assert.assertEquals(run.hashCode(), literal.hashCode());
+        EWAHCompressedBitmap other = new EWAHCompressedBitmap();
+        other.addLiteralWord(~0l - 1);
+        Assert.assertFalse(other.equals(run));
+        Assert.assertFalse(run.equals(other));
+    }
     
 
     

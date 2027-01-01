@@ -821,6 +821,11 @@ public final class EWAHCompressedBitmap32 implements Cloneable, Externalizable,
             final int lw = i.literalWords();
             for (int k = 0; k < nlw; ++k) {
                 long W = this.buffer.getWord(lw + k);
+                if (W == ~0l) {
+                    // same as a run of one word
+                    karprabin += B;
+                    continue;
+                }
                 karprabin += (int) (B * W);
             }
         }
