@@ -330,6 +330,20 @@ Mailing list and discussion group
 https://groups.google.com/forum/#!forum/javaewah
 
 
+Other implementations
+---------------------
+
+EWAH is also available in other languages:
+
+- C++: [EWAHBoolArray](https://github.com/lemire/EWAHBoolArray)
+- C: [cewah](https://github.com/lemire/cewah)
+- C#: [CSharpEWAH](https://github.com/lemire/csharpewah)
+- Go: [goewah](https://github.com/lemire/goewah)
+- Rust: [rsewah](https://github.com/lemire/rsewah)
+- Python: [pyewah](https://github.com/lemire/pyewah)
+
+The format is specified at [ewah_format](https://github.com/lemire/ewah_format), with test vectors.
+
 Further reading
 ---------------
 
