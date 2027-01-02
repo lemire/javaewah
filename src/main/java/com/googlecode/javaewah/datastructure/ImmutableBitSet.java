@@ -122,8 +122,13 @@ public class ImmutableBitSet  implements Cloneable, Iterable<Integer>,WordArray 
   public int hashCode() {
       int b = 31;
       long hash = 0;
+      // Ignore trailing zero words so that equal BitSets (per equals())
+      // produce the same hash code, independent of capacity.
       int length = this.data.limit();
-      for(int k = 0; k < length; ++k) {
+      while (length > 0 && this.data.get(length - 1) == 0L) {
+          --length;
+      }
+      for (int k = 0; k < length; ++k) {
       	  long aData = this.data.get(k);
           hash = hash * b + aData;
       }
@@ -196,7 +201,7 @@ public class ImmutableBitSet  implements Cloneable, Iterable<Integer>,WordArray 
   }
 
   /**
-   * Usage: for(int i=bs.nextSetBit(0); i&gt;=0; i=bs.nextSetBit(i+1)) {
+   * Usage: for(int i=bs.nextSetBit(0); i>=0; i=bs.nextSetBit(i+1)) {
    * operate on index i here }
    *
    * @param i current set bit
@@ -223,7 +228,7 @@ public class ImmutableBitSet  implements Cloneable, Iterable<Integer>,WordArray 
   }
 
   /**
-   * Usage: for(int i=bs.nextUnsetBit(0); i&gt;=0; i=bs.nextUnsetBit(i+1))
+   * Usage: for(int i=bs.nextUnsetBit(0); i>=0; i=bs.nextUnsetBit(i+1))
    * { operate on index i here }
    *
    * @param i current unset bit

@@ -237,7 +237,13 @@ public class BitSet implements Cloneable, Iterable<Integer>, Externalizable ,Wor
     public int hashCode() {
     	int b = 31;
       long hash = 0;
-      for(int k = 0; k < data.length; ++k) {
+      // Ignore trailing zero words so that equal BitSets (per equals())
+      // produce the same hash code, independent of capacity.
+      int length = data.length;
+      while (length > 0 && data[length - 1] == 0L) {
+          --length;
+      }
+      for (int k = 0; k < length; ++k) {
       	  long aData = this.getWord(k);
           hash = hash * b + aData;
       }
@@ -310,7 +316,7 @@ public class BitSet implements Cloneable, Iterable<Integer>, Externalizable ,Wor
     }
 
     /**
-     * Usage: for(int i=bs.nextSetBit(0); i&gt;=0; i=bs.nextSetBit(i+1)) {
+     * Usage: for(int i=bs.nextSetBit(0); i>=0; i=bs.nextSetBit(i+1)) {
      * operate on index i here }
      *
      * @param i current set bit
@@ -337,7 +343,7 @@ public class BitSet implements Cloneable, Iterable<Integer>, Externalizable ,Wor
     }
 
     /**
-     * Usage: for(int i=bs.nextUnsetBit(0); i&gt;=0; i=bs.nextUnsetBit(i+1))
+     * Usage: for(int i=bs.nextUnsetBit(0); i>=0; i=bs.nextUnsetBit(i+1))
      * { operate on index i here }
      *
      * @param i current unset bit
