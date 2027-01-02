@@ -221,4 +221,22 @@ public class BitSetTest
 
 	}
 
+	@Test
+	public void testHashCodeIgnoresTrailingZeros() throws IOException {
+		BitSet small = new BitSet(64);
+		BitSet large = new BitSet(128);
+		small.set(0);
+		large.set(0);
+		assertTrue(small.equals(large));
+		assertTrue(large.equals(small));
+		assertEquals(small.hashCode(), large.hashCode());
+
+		// Also verify with ImmutableBitSet
+		ImmutableBitSet immSmall = toImmutableBitSet(small);
+		ImmutableBitSet immLarge = toImmutableBitSet(large);
+		assertTrue(immSmall.equals(immLarge));
+		assertEquals(immSmall.hashCode(), immLarge.hashCode());
+		assertEquals(small.hashCode(), immSmall.hashCode());
+	}
+
 }
